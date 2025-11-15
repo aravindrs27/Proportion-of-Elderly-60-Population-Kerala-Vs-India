@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Proportion of Elderly (60+) Population, Kerala Vs India</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+  :root{
+    --bg:#ffffff;
+    --muted:#666;
+    --accent:#0068ff;
+  }
+  body{
+    margin:0;
+    background:var(--bg);
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    color:#222;
+    text-align:center;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  header{
+    padding-top:18px;
+  }
+
+  h1{
+    margin:6px 0 0 0;
+    font-size:26px;
+    font-weight:700;
+  }
+
+  /* Year: two lines below heading */
+  #yearLabel{
+    margin-top:28px;            /* two-line separation feel */
+    margin-bottom:12px;
+    font-size:28px;
+    font-weight:800;
+    color:#222;
+  }
+
+  #chartWrap{
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    gap:80px;
+    padding:6px 24px 6px 24px;
+  }
+
+  svg{ display:block; margin:0 auto; }
+
+  /* Tooltip */
+  .tooltip{
+    position: absolute;
+    pointer-events:none;
+    background:#fff;
+    border:1px solid #ddd;
+    padding:10px 12px;
+    border-radius:6px;
+    box-shadow:0 4px 12px rgba(0,0,0,0.08);
+    font-size:14px;
+    opacity:0;
+    transition:opacity 120ms ease;
+  }
+
+  /* Play & Source */
+  #controls{
+    margin-top:14px;
+    text-align:center;
+  }
+
+  #source{
+    font-size:13px;
+    color:var(--muted);
+    margin-bottom:10px;
+  }
+
+  #playBtn{
+    background:var(--accent);
+    color:white;
+    border:0;
+    padding:10px 18px;
+    border-radius:8px;
+    font-size:15px;
+    cursor:pointer;
+  }
+
+  /* legend */
+  .legend{
+    display:flex;
+    justify-content:center;
+    gap:18px;
+    margin-top:12px;
+    font-size:14px;
+    color:#333;
+  }
+  .legend .item{display:flex;gap:8px;align-items:center;}
+  .legend rect{width:16px;height:12px;border-radius:3px;}
+</style>
+</head>
+<body>
+  <header>
+    <h1>Proportion of Elderly (60+) Population, Kerala Vs India</h1>
+    <div id="yearLabel">2011</div> <!-- larger, bold, two-line separation from heading -->
+  </header>
+
+  <div id="chartWrap">
+    <svg id="chart" width="1200" height="480"></svg>
+  </div>
+
+  <div class="legend" aria-hidden="true">
+    <div class="item"><svg width="16" height="12"><rect width="16" height="12" fill="#3e8df8"/></svg> Male</div>
+    <div class="item"><svg width="16" height="12"><rect width="16" height="12" fill="#ff6fb3"/></svg> Female</div>
+  </div>
+
+  <div id="controls">
+    <div id="source">Source: REPORT OF THE TECHNICAL GROUP ON POPULATION PROJECTIONS</div>
+    <button id="playBtn">▶ Play</button>
+  </div>
+
+  <div class="tooltip" id="tooltip"></div>
+
+<script>
+// -----------------------------
+// Data (Male & Female only)
+// -----------------------------
+const kerala = {
+  2011: {Male:1902, Female:2324},
+  2021: {Male:2611, Female:3242},
+  2026: {Male:2970, Female:3798},
+  2036: {Male:3530, Female:4888}
+};
+
+const india = {
+  2011: {Male:50090, Female:51448},
+  2021: {Male:66740, Female:70830},
+  2026: {Male:78812, Female:84017},
+  2036: {Male:93102, Female:100324}
+};
+
+const years = ["2011","2021","2026","2036"];
+const color = d3.scaleOrdinal().domain(["Male","Female"]).range(["#3e8df8","#ff6fb3"]);
+
+// -----------------------------
+// SVG + groups
+// -----------------------------
+const svg = d3.select("#chart");
+const W = +svg.attr("width");
+const H = +svg.attr("height");
+
+const centerLeftX = 360;
+const centerRightX = 840;
+const centerY = 260;
+
+const gKerala = svg.append("g").attr("transform", `translate(${centerLeftX}, ${centerY})`);
+const gIndia  = svg.append("g").attr("transform", `translate(${centerRightX}, ${centerY})`);
+
+const tooltip = d3.select("#tooltip");
+
+// -----------------------------
+// Doughnut style parameters
+// -----------------------------
+const R = 155;             // requested radius
+const innerR = 80;         // inner radius (thickness = R - innerR)
+const segmentGap = 3;      // visual gap between segments (we emulate by white stroke)
+const arc = d3.arc().innerRadius(innerR).outerRadius(R).cornerRadius(6);
+
+// Pie generator
+const pie = d3.pie()
+  .sort(null)
+  .value(d => d.value);
+
+// create defs for subtle shadow
+const defs = svg.append("defs");
+
+const filter = defs.append("filter")
+  .attr("id","shadow")
+  .attr("x","-50%").attr("y","-50%").attr("width","200%").attr("height","200%");
+filter.append("feDropShadow")
+  .attr("dx",0).attr("dy",4).attr("stdDeviation",6)
+  .attr("flood-color","#000").attr("flood-opacity",0.12);
+
+// -----------------------------
+// center labels inside donuts
+// -----------------------------
+gKerala.append("text")
+  .attr("text-anchor","middle")
+  .attr("y",-12)
+  .attr("font-size","20")
+  .attr("font-weight","700")
+  .text("Kerala");
+
+gIndia.append("text")
+  .attr("text-anchor","middle")
+  .attr("y",-12)
+  .attr("font-size","20")
+  .attr("font-weight","700")
+  .text("India");
+
+// small subtitle inside to show total (we'll update)
+const totalK = gKerala.append("text")
+  .attr("text-anchor","middle")
+  .attr("y",18)
+  .attr("font-size","13")
+  .attr("fill","#555");
+
+const totalI = gIndia.append("text")
+  .attr("text-anchor","middle")
+  .attr("y",18)
+  .attr("font-size","13")
+  .attr("fill","#555");
+
+// -----------------------------
+// function to draw segmented donut
+// We'll create an arc for each entry and apply a white stroke to create segments.
+// -----------------------------
+function arcTween(oldArc, newArc) {
+  return function(d) {
+    const i = d3.interpolate(oldArc(d), newArc(d));
+    return function(t) { return i(t); };
+  };
+}
+
+function updateDonut(group, dataArr) {
+  // bind data
+  const paths = group.selectAll("path.segment").data(pie(dataArr), d => d.data.label);
+
+  // enter
+  const pEnter = paths.enter().append("path")
+    .attr("class","segment")
+    .attr("fill", d => color(d.data.label))
+    .attr("stroke","#fff")
+    .attr("stroke-width", segmentGap)
+    .attr("filter","url(#shadow)")
+    .each(function(d){ this._current = {startAngle: d.startAngle, endAngle: d.startAngle}; }) // start collapsed
+
+  // merge + transition
+  pEnter.merge(paths)
+    .transition().duration(850)
+    .attrTween("d", function(d){
+       const interpolate = d3.interpolate(this._current, d);
+       this._current = interpolate(1);
+       return function(t){ return arc(interpolate(t)); };
+    });
+
+  // exit
+  paths.exit()
+    .transition().duration(600)
+    .attrTween("d", function(d){
+      const end = {startAngle: d.endAngle, endAngle: d.endAngle};
+      const interpolate = d3.interpolate(d, end);
+      return function(t){ return arc(interpolate(t)); };
+    })
+    .remove();
+
+  // attach hover listeners
+  group.selectAll("path.segment")
+    .on("mousemove", (event,d)=>{
+        const label = d.data.label;
+        const val = d.data.value;
+        const pct = ((d.data.value / d3.sum(dataArr, d=>d.value)) * 100).toFixed(1) + "%";
+        tooltip.style("opacity",1)
+               .style("left", (event.pageX + 12) + "px")
+               .style("top", (event.pageY + 12) + "px")
+               .html(`<strong>${label}</strong><br/>${val.toLocaleString()}<br/>${pct}`);
+    })
+    .on("mouseout", ()=> tooltip.style("opacity",0));
+}
+
+// -----------------------------
+// update function for both charts
+// -----------------------------
+function updateCharts(year) {
+  // update year label
+  d3.select("#yearLabel").text(year);
+
+  // prepare data arrays
+  const kData = Object.entries(kerala[year]).map(([label,value])=>({label,value}));
+  const iData = Object.entries(india[year]).map(([label,value])=>({label,value}));
+
+  // totals
+  totalK.text(`Total: ${d3.sum(kData,d=>d.value).toLocaleString()}`);
+  totalI.text(`Total: ${d3.sum(iData,d=>d.value).toLocaleString()}`);
+
+  // update donuts
+  updateDonut(gKerala, kData);
+  updateDonut(gIndia, iData);
+}
+
+// -----------------------------
+// Play button anim
+// -----------------------------
+let playing = false;
+let idx = 0;
+let timer;
+const playBtn = d3.select("#playBtn");
+
+playBtn.on("click", ()=>{
+  if(!playing){
+    playing = true;
+    playBtn.text("⏸ Pause");
+    timer = setInterval(()=>{
+      updateCharts(years[idx]);
+      idx = (idx + 1) % years.length;
+    }, 1400);
+  } else {
+    playing = false;
+    playBtn.text("▶ Play");
+    clearInterval(timer);
+  }
+});
+
+// initial render
+updateCharts("2011");
+
+</script>
+</body>
+</html>
